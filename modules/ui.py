@@ -338,6 +338,7 @@ def save_switch_states():
         "exclude_ears": modules.globals.exclude_ears,
         "capture_resolution": list(modules.globals.capture_resolution),
         "det_size": modules.globals.det_size,
+        "output_blur": modules.globals.output_blur,
     }
     try:
         with open("switch_states.json", "w") as f:
@@ -369,6 +370,11 @@ def load_switch_states():
         modules.globals.mouth_mask = False
         modules.globals.show_mouth_mask_box = False
         modules.globals.exclude_ears = state.get("exclude_ears", False)
+        try:
+            blur = float(state.get("output_blur", 5))
+        except (TypeError, ValueError):
+            blur = 5.0
+        modules.globals.output_blur = max(0.0, min(100.0, blur))
         # Validate persisted camera settings before trusting them — a hand-
         # edited/corrupt file shouldn't push a bad size into cv2/insightface.
         res = state.get("capture_resolution")
@@ -717,6 +723,13 @@ class MainWindow(QMainWindow):
             _("0 = use swapped mouth, 100 = expose original mouth to chin area")
         )
         grid.addWidget(self.s_mouth, 2, 1)
+
+        # Whole-image blur. 0 is sharp, 5 is the light default, 100 is strongest.
+        grid.addWidget(QLabel(_("Blur")), 3, 0)
+        self.s_blur = slider(0.0, 100.0, modules.globals.output_blur, 1, self._on_blur_change)
+        self.s_blur.sliderReleased.connect(save_switch_states)
+        self.s_blur.setToolTip(_("0 = sharp, 5 = light softness, 100 = strongest blur"))
+        grid.addWidget(self.s_blur, 3, 1)
         return card
 
     # ── action row ───────────────────────────────────────────────────────
@@ -1020,6 +1033,10 @@ class MainWindow(QMainWindow):
         modules.globals.sharpness = value
         update_status(f"Sharpness set to {value:.1f}")
 
+    def _on_blur_change(self, value: float) -> None:
+        modules.globals.output_blur = max(0.0, min(100.0, value))
+        update_status(f"Blur set to {int(round(modules.globals.output_blur))}")
+
     def _on_mouth_mask_change(self, value: float) -> None:
         modules.globals.mouth_mask_size = value
         modules.globals.mouth_mask = value > 0
@@ -1189,8 +1206,10 @@ class PreviewWindow(QWidget):
             )
             return
         from modules.processors.frame.core import get_frame_processors_modules as _gfpm
+        from modules.processors.frame.face_swapper import soften_whole_frame
         for fp in _gfpm(modules.globals.frame_processors):
             temp_frame = fp.process_frame(get_one_face(source_frame), temp_frame)
+        temp_frame = soften_whole_frame(temp_frame)
         # Fit to current widget size while preserving aspect ratio.
         h, w = temp_frame.shape[:2]
         bound_w = min(PREVIEW_MAX_WIDTH, max(self.width(), PREVIEW_DEFAULT_WIDTH))
@@ -1245,6 +1264,7 @@ class _ProcessingWorker(QThread):
 
     def run(self) -> None:
         frame_processors = get_frame_processors_modules(modules.globals.frame_processors)
+        from modules.processors.frame.face_swapper import soften_whole_frame
         async_swapper = None
         face_lost_at = None
         source_image = None
@@ -1398,6 +1418,8 @@ class _ProcessingWorker(QThread):
                             temp_frame = _enhance_live(fp, temp_frame, None)
                     else:
                         temp_frame = fp.process_frame_v2(temp_frame)
+
+            temp_frame = soften_whole_frame(temp_frame)
 
             current_time = time.time()
             frame_count += 1

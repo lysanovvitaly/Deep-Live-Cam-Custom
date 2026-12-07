@@ -373,6 +373,9 @@ def _run_pipe_pipeline(
                     except TypeError:
                         frame = fp.process_frame(source_face, frame)
 
+                from modules.processors.frame.face_swapper import soften_whole_frame
+                frame = soften_whole_frame(frame)
+
                 writer.stdin.write(frame.tobytes())
                 processed_count += 1
                 progress.update(1)

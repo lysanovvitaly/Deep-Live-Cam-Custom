@@ -925,6 +925,22 @@ def get_faces_optimized(frame: Frame, use_cache: bool = True) -> Optional[List[F
     return faces
 # --- END: Mac M1-M5 Optimized Face Detection ---
 
+def soften_whole_frame(frame: Frame) -> Frame:
+    """Soften the whole image. Slider 0 is off, 5 is a light blur, 100 is strongest."""
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return frame
+    amount = float(getattr(modules.globals, "output_blur", 5.0))
+    amount = max(0.0, min(100.0, amount))
+    if amount <= 0.0:
+        return frame
+    short = float(min(frame.shape[0], frame.shape[1]))
+    # 5 on the slider matches the previous 0.05 setting (~1.2 px at 480p).
+    sigma = (amount / 100.0) * 24.0 * (short / 480.0)
+    if sigma < 0.15:
+        return frame
+    return gpu_gaussian_blur(frame, (0, 0), sigma)
+
+
 # --- START: Helper function for interpolation and sharpening ---
 def apply_post_processing(current_frame: Frame, swapped_face_bboxes: List[np.ndarray]) -> Frame:
     """Applies sharpening and interpolation with Apple Silicon optimizations."""
